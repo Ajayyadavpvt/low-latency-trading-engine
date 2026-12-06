@@ -9,6 +9,10 @@ namespace {
 constexpr int64_t INT64_MAX_VALUE = std::numeric_limits<int64_t>::max();
 constexpr int64_t INT64_MIN_VALUE = std::numeric_limits<int64_t>::min();
 
+inline bool isSanePrice(double price) noexcept {
+    return std::isfinite(price) && price > 0.0;
+}
+
 } // namespace
 
 // ---------------------------------------------------------------------------
@@ -104,11 +108,61 @@ bool RiskEngine::canAddUnsigned(uint64_t a, uint64_t b,
 }
 
 // ---------------------------------------------------------------------------
+// Stateless field checks
+// ---------------------------------------------------------------------------
+
+RiskRejectReason RiskEngine::checkIdentity(const Order& order) noexcept {
+    if (order.order_id == 0) {
+        return RiskRejectReason::INVALID_ORDER_ID;
+    }
+    if (order.trader_id == 0) {
+        return RiskRejectReason::INVALID_TRADER_ID;
+    }
+
+    if (order.side != OrderSide::BUY && order.side != OrderSide::SELL) {
+        return RiskRejectReason::UNKNOWN;
+    }
+
+    switch (order.type) {
+        case OrderType::LIMIT:
+        case OrderType::MARKET:
+        case OrderType::IOC:
+        case OrderType::FOK:
+            break;
+        default:
+            return RiskRejectReason::UNKNOWN;
+    }
+
+    return RiskRejectReason::NONE;
+}
+
+RiskRejectReason RiskEngine::checkStatelessFields(const Order& order) noexcept {
+    const RiskRejectReason id_reason = checkIdentity(order);
+    if (id_reason != RiskRejectReason::NONE) {
+        return id_reason;
+    }
+
+    if (order.quantity == 0) {
+        return RiskRejectReason::INVALID_QUANTITY;
+    }
+
+    if (order.type != OrderType::MARKET && !isSanePrice(order.price)) {
+        return RiskRejectReason::INVALID_PRICE;
+    }
+
+    return RiskRejectReason::NONE;
+}
+
+// ---------------------------------------------------------------------------
 // Field-level validation (shared by validate / validateReplace)
 // ---------------------------------------------------------------------------
 
 RiskRejectReason RiskEngine::checkOrderFields(const Order& order) const noexcept {
-    // Quantity
+    const RiskRejectReason id_reason = checkIdentity(order);
+    if (id_reason != RiskRejectReason::NONE) {
+        return id_reason;
+    }
+
     if (order.quantity == 0) {
         return RiskRejectReason::INVALID_QUANTITY;
     }
@@ -116,7 +170,6 @@ RiskRejectReason RiskEngine::checkOrderFields(const Order& order) const noexcept
         return RiskRejectReason::ORDER_TOO_LARGE;
     }
 
-    // Symbol
     const std::size_t symbol_id = static_cast<std::size_t>(order.symbol_id);
     if (symbol_id >= MAX_SYMBOLS ||
         symbol_id >= ref_prices_.size() ||
@@ -124,9 +177,8 @@ RiskRejectReason RiskEngine::checkOrderFields(const Order& order) const noexcept
         return RiskRejectReason::INVALID_SYMBOL;
     }
 
-    // Price (not applicable for MARKET)
     if (order.type != OrderType::MARKET) {
-        if (!std::isfinite(order.price) || order.price <= 0.0) {
+        if (!isSanePrice(order.price)) {
             return RiskRejectReason::INVALID_PRICE;
         }
 
@@ -174,12 +226,6 @@ RiskRejectReason RiskEngine::validate(const Order& order) const noexcept {
     const uint64_t wbu      = (it != positions_.end()) ? it->second.working_buy  : 0;
     const uint64_t wsu      = (it != positions_.end()) ? it->second.working_sell : 0;
 
-    // NOTE: We deliberately do NOT gate on "wbu > max_position_" here.
-    // After recovery, current limits may legitimately be tighter than the
-    // historical working exposure that was just restored. The projection
-    // check below (position + working + qty vs. max_pos) is the correct
-    // place to catch any real overflow or limit violation.
-
     if (order.side == OrderSide::BUY) {
         int64_t projected = 0;
         if (!canAddSigned(position, static_cast<int64_t>(wbu), projected)) {
@@ -209,7 +255,8 @@ RiskRejectReason RiskEngine::validate(const Order& order) const noexcept {
 
 RiskRejectReason RiskEngine::validateReplace(
     uint64_t old_order_id,
-    const Order& new_order) const noexcept {
+    const Order& new_order,
+    uint32_t already_filled) noexcept {
 
     if (state_corrupt_) {
         return RiskRejectReason::STATE_CORRUPT;
@@ -220,6 +267,13 @@ RiskRejectReason RiskEngine::validateReplace(
         return field_reason;
     }
 
+    if (new_order.quantity <= already_filled) {
+        return RiskRejectReason::INVALID_QUANTITY;
+    }
+    const uint64_t new_working_qty =
+        static_cast<uint64_t>(new_order.quantity) -
+        static_cast<uint64_t>(already_filled);
+
     const auto ord_it = order_risk_.find(old_order_id);
     if (ord_it == order_risk_.end()) {
         return RiskRejectReason::STATE_VIOLATION;
@@ -227,7 +281,6 @@ RiskRejectReason RiskEngine::validateReplace(
 
     const OrderRiskInfo& old_info = ord_it->second;
 
-    // A replace cannot silently change owner, symbol, or side.
     if (old_info.trader_id != new_order.trader_id ||
         old_info.symbol_id != new_order.symbol_id ||
         old_info.side      != new_order.side) {
@@ -246,11 +299,12 @@ RiskRejectReason RiskEngine::validateReplace(
             : 0;
 
     if (old_info.reserved_qty > current_working) {
+        state_corrupt_ = true; // FIX: sticky corrupt state
         return RiskRejectReason::STATE_CORRUPT;
     }
 
     uint64_t projected_working = current_working - old_info.reserved_qty;
-    if (!canAddUnsigned(projected_working, new_order.quantity,
+    if (!canAddUnsigned(projected_working, new_working_qty,
                         projected_working)) {
         return RiskRejectReason::POSITION_LIMIT_EXCEEDED;
     }
@@ -259,6 +313,9 @@ RiskRejectReason RiskEngine::validateReplace(
 
     if (new_order.side == OrderSide::BUY) {
         int64_t projected = 0;
+        if (projected_working > static_cast<uint64_t>(INT64_MAX_VALUE)) {
+            return RiskRejectReason::POSITION_LIMIT_EXCEEDED;
+        }
         if (!canAddSigned(position, static_cast<int64_t>(projected_working),
                           projected)) {
             return RiskRejectReason::POSITION_LIMIT_EXCEEDED;
@@ -268,6 +325,9 @@ RiskRejectReason RiskEngine::validateReplace(
         }
     } else {
         int64_t projected = 0;
+        if (projected_working > static_cast<uint64_t>(INT64_MAX_VALUE)) {
+            return RiskRejectReason::POSITION_LIMIT_EXCEEDED;
+        }
         if (!canSubSigned(position, static_cast<int64_t>(projected_working),
                           projected)) {
             return RiskRejectReason::POSITION_LIMIT_EXCEEDED;
@@ -294,19 +354,16 @@ bool RiskEngine::applyResting(const Order& order,
     if (remaining_qty == 0 || remaining_qty > order.quantity) {
         return false;
     }
-    // Only LIMIT orders can rest. MARKET / IOC / FOK never reach the book.
     if (order.type != OrderType::LIMIT) {
         return false;
     }
     if (order_risk_.find(order.order_id) != order_risk_.end()) {
-        // Already tracked -> reject rather than double-reserve.
         return false;
     }
 
     const PositionKey key{order.trader_id, order.symbol_id};
     const uint64_t qty = static_cast<uint64_t>(remaining_qty);
 
-    // Check limit BEFORE mutating state.
     const auto pos_it = positions_.find(key);
     const uint64_t current_working =
         (pos_it != positions_.end())
@@ -323,7 +380,6 @@ bool RiskEngine::applyResting(const Order& order,
         return false;
     }
 
-    // Insert per-order reservation first (smaller, easier to roll back).
     const OrderRiskInfo info{
         order.trader_id,
         order.symbol_id,
@@ -340,7 +396,6 @@ bool RiskEngine::applyResting(const Order& order,
         return false;
     }
 
-    // Update or create the position state.
     try {
         if (pos_it == positions_.end()) {
             const auto ins = positions_.emplace(key, PositionState{});
@@ -480,8 +535,9 @@ bool RiskEngine::applyCancelled(uint64_t order_id,
 // ---------------------------------------------------------------------------
 
 bool RiskEngine::onOrderResting(const Order& order,
-                                uint32_t remaining_qty) noexcept {
-    return applyResting(order, remaining_qty, /*enforce_limits=*/true);
+                                uint32_t remaining_qty,
+                                bool enforce_limits) noexcept {
+    return applyResting(order, remaining_qty, enforce_limits);
 }
 
 bool RiskEngine::onFill(uint64_t order_id, uint32_t fill_qty) noexcept {
@@ -493,12 +549,54 @@ bool RiskEngine::onOrderCancelled(uint64_t order_id,
     return applyCancelled(order_id, cancelled_qty);
 }
 
+bool RiskEngine::onImmediateFill(uint64_t trader_id,
+                                 SymbolId symbol,
+                                 OrderSide side,
+                                 uint32_t fill_qty) noexcept {
+    if (state_corrupt_ || fill_qty == 0) {
+        return false;
+    }
+
+    const PositionKey key{trader_id, symbol};
+    const int64_t signed_fill = static_cast<int64_t>(fill_qty);
+
+    const auto pos_it = positions_.find(key);
+    const int64_t current =
+        (pos_it != positions_.end()) ? pos_it->second.position : 0;
+
+    int64_t new_position = 0;
+    const bool ok = (side == OrderSide::BUY)
+        ? canAddSigned(current, signed_fill, new_position)
+        : canSubSigned(current, signed_fill, new_position);
+    if (!ok) {
+        return false;
+    }
+
+    if (pos_it == positions_.end()) {
+        if (new_position == 0) {
+            return true;
+        }
+        try {
+            positions_.emplace(key, PositionState{new_position, 0, 0});
+        } catch (...) {
+            return false;
+        }
+        return true;
+    }
+
+    PositionState& state = pos_it->second;
+    state.position = new_position;
+
+    if (state.position == 0 && state.working_buy == 0 &&
+        state.working_sell == 0) {
+        positions_.erase(pos_it);
+    }
+    return true;
+}
+
 // ---------------------------------------------------------------------------
 // Recovery path entry points
 // ---------------------------------------------------------------------------
-// These do NOT enforce today's limits. Any inconsistency (overflow, missing
-// reservation, missing position state) marks the engine corrupt, causing
-// all future validate() calls to return STATE_CORRUPT (fail-closed).
 
 void RiskEngine::restoreAccepted(const Order& order,
                                  uint32_t remaining_qty) noexcept {
@@ -523,6 +621,13 @@ void RiskEngine::restoreCancelled(uint64_t order_id,
     }
 }
 
+void RiskEngine::restoreImmediateFill(uint64_t trader_id, SymbolId symbol,
+                                      OrderSide side, uint32_t fill_qty) noexcept {
+    if (!onImmediateFill(trader_id, symbol, side, fill_qty)) {
+        markStateCorrupt();
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Queries
 // ---------------------------------------------------------------------------
@@ -534,26 +639,25 @@ int64_t RiskEngine::getPosition(uint64_t trader_id,
     return (it == positions_.end()) ? 0 : it->second.position;
 }
 
+bool RiskEngine::isOrderTracked(uint64_t order_id) const noexcept {
+    return order_risk_.find(order_id) != order_risk_.end();
+}
+
 bool RiskEngine::checkInvariant(const OrderBook& book) const noexcept {
     if (state_corrupt_) {
         return false;
     }
 
-    // ---- 1. Count check (pigeonhole) ----
-    // If RiskEngine tracks N orders and the book has N orders, and every
-    // tracked order exists in the book, then every book order must be
-    // tracked (nothing else can fit).
     if (book.getOrderCount() != order_risk_.size()) {
         return false;
     }
 
-    // ---- 2. Per-order field check ----
     for (const auto& entry : order_risk_) {
         const uint64_t order_id = entry.first;
         const OrderRiskInfo& info = entry.second;
 
         if (info.reserved_qty == 0) {
-            return false;   // should have been erased
+            return false;
         }
 
         Order book_order;
@@ -567,9 +671,6 @@ bool RiskEngine::checkInvariant(const OrderBook& book) const noexcept {
         if (book_order.remaining_quantity != info.reserved_qty) return false;
     }
 
-    // ---- 3. Aggregate working counter check ----
-    // Verify that positions_[key].working_buy / working_sell equal the
-    // sums computed from the per-order reservations.
     std::unordered_map<PositionKey, uint64_t, PositionKeyHash> derived_buy;
     std::unordered_map<PositionKey, uint64_t, PositionKeyHash> derived_sell;
 
@@ -605,7 +706,6 @@ bool RiskEngine::checkInvariant(const OrderBook& book) const noexcept {
         if (state.working_sell != act_sell) return false;
     }
 
-    // ---- 4. No orphan derived keys ----
     for (const auto& entry : derived_buy) {
         if (positions_.find(entry.first) == positions_.end()) {
             return false;

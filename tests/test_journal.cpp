@@ -10,6 +10,13 @@
 #include <fstream>
 #include <filesystem>
 
+#define SETUP_RISK(engine) \
+    (engine).riskEngine().setMaxPosition(10000000); \
+    (engine).riskEngine().setMaxOrderSize(1000000); \
+    for (uint32_t s = 0; s < 10; ++s) { \
+        (engine).riskEngine().setReferencePrice(s, 100.00); \
+    }
+
 class JournalTest : public ::testing::Test {
 protected:
     void SetUp() override {
@@ -30,6 +37,7 @@ TEST_F(JournalTest, BasicOrderAndRecovery) {
     pub.subscribe(&journal);
 
     MatchingEngine engine;
+    SETUP_RISK(engine);
     engine.setMarketDataPublisher(&pub);
     std::atomic<uint64_t> seq{0};
     engine.setSequenceCounter(&seq);
@@ -39,6 +47,7 @@ TEST_F(JournalTest, BasicOrderAndRecovery) {
     journal.flush();
 
     MatchingEngine recovered;
+    SETUP_RISK(recovered);
     Recovery recovery(file_path_);
     ASSERT_TRUE(recovery.replay(recovered));
     EXPECT_EQ(recovered.getOrderCount(), 1u);
@@ -51,6 +60,7 @@ TEST_F(JournalTest, PartialFillRecovery) {
     pub.subscribe(&journal);
 
     MatchingEngine engine;
+    SETUP_RISK(engine);
     engine.setMarketDataPublisher(&pub);
     std::atomic<uint64_t> seq{0};
     engine.setSequenceCounter(&seq);
@@ -62,6 +72,7 @@ TEST_F(JournalTest, PartialFillRecovery) {
     journal.flush();
 
     MatchingEngine recovered;
+    SETUP_RISK(recovered);
     Recovery recovery(file_path_);
     ASSERT_TRUE(recovery.replay(recovered));
     EXPECT_EQ(recovered.getOrderCount(), 1u);
@@ -73,6 +84,7 @@ TEST_F(JournalTest, CancelRecovery) {
     pub.subscribe(&journal);
 
     MatchingEngine engine;
+    SETUP_RISK(engine);
     engine.setMarketDataPublisher(&pub);
     std::atomic<uint64_t> seq{0};
     engine.setSequenceCounter(&seq);
@@ -83,6 +95,7 @@ TEST_F(JournalTest, CancelRecovery) {
     journal.flush();
 
     MatchingEngine recovered;
+    SETUP_RISK(recovered);
     Recovery recovery(file_path_);
     ASSERT_TRUE(recovery.replay(recovered));
     EXPECT_EQ(recovered.getOrderCount(), 0u);
@@ -92,20 +105,18 @@ TEST_F(JournalTest, EmptyJournal) {
     {
         std::ofstream file(file_path_, std::ios::binary);
         file.write("JNL2", 4);
-        std::uint8_t ver = 3;   // <-- v3 (matches Journal::kVersion)
+        std::uint8_t ver = 3;
         file.write(reinterpret_cast<const char*>(&ver), 1);
         file.close();
     }
 
     MatchingEngine engine;
+    SETUP_RISK(engine);
     Recovery recovery(file_path_);
     EXPECT_TRUE(recovery.replay(engine));
     EXPECT_EQ(recovery.recordsReplayed(), 0u);
 }
 
-// -----------------------------------------------------------------------------
-// Recovery Isolation Test
-// -----------------------------------------------------------------------------
 class CountingSubscriber : public MarketDataSubscriber {
 public:
     void onEvent(const MarketEvent&) noexcept override {
@@ -123,6 +134,7 @@ TEST_F(JournalTest, RecoveryDoesNotPublishEvents) {
         pub.subscribe(&journal);
 
         MatchingEngine engine;
+        SETUP_RISK(engine);
         engine.setMarketDataPublisher(&pub);
         std::atomic<uint64_t> seq{0};
         engine.setSequenceCounter(&seq);
@@ -141,6 +153,7 @@ TEST_F(JournalTest, RecoveryDoesNotPublishEvents) {
     recovery_pub.subscribe(&counter);
 
     MatchingEngine recovered;
+    SETUP_RISK(recovered);
     recovered.setMarketDataPublisher(&recovery_pub);
     std::atomic<uint64_t> seq2{0};
     recovered.setSequenceCounter(&seq2);
@@ -152,9 +165,6 @@ TEST_F(JournalTest, RecoveryDoesNotPublishEvents) {
         << "Recovery published events! It must be side-effect free.";
 }
 
-// -----------------------------------------------------------------------------
-// Restart Sequence Integration Test
-// -----------------------------------------------------------------------------
 TEST_F(JournalTest, RestartSequenceContinues) {
     {
         MarketDataPublisher pub;
@@ -162,6 +172,7 @@ TEST_F(JournalTest, RestartSequenceContinues) {
         pub.subscribe(&journal);
 
         MatchingEngine engine;
+        SETUP_RISK(engine);
         engine.setMarketDataPublisher(&pub);
         std::atomic<uint64_t> seq{0};
         engine.setSequenceCounter(&seq);
@@ -177,6 +188,7 @@ TEST_F(JournalTest, RestartSequenceContinues) {
     }
 
     MatchingEngine recovered;
+    SETUP_RISK(recovered);
     Recovery recovery(file_path_);
     ASSERT_TRUE(recovery.replay(recovered));
 
@@ -191,10 +203,6 @@ TEST_F(JournalTest, RestartSequenceContinues) {
         << "Sequence should continue from last + 1 after recovery";
 }
 
-// -----------------------------------------------------------------------------
-// Failure Mode Tests
-// -----------------------------------------------------------------------------
-
 TEST_F(JournalTest, CorruptCRCDetected) {
     {
         MarketDataPublisher pub;
@@ -202,6 +210,7 @@ TEST_F(JournalTest, CorruptCRCDetected) {
         pub.subscribe(&journal);
 
         MatchingEngine engine;
+        SETUP_RISK(engine);
         engine.setMarketDataPublisher(&pub);
         std::atomic<uint64_t> seq{0};
         engine.setSequenceCounter(&seq);
@@ -222,6 +231,7 @@ TEST_F(JournalTest, CorruptCRCDetected) {
     }
 
     MatchingEngine engine;
+    SETUP_RISK(engine);
     Recovery recovery(file_path_);
     EXPECT_FALSE(recovery.replay(engine))
         << "Recovery should fail on corrupt CRC";
@@ -234,6 +244,7 @@ TEST_F(JournalTest, TruncatedTailHandled) {
         pub.subscribe(&journal);
 
         MatchingEngine engine;
+        SETUP_RISK(engine);
         engine.setMarketDataPublisher(&pub);
         std::atomic<uint64_t> seq{0};
         engine.setSequenceCounter(&seq);
@@ -254,6 +265,7 @@ TEST_F(JournalTest, TruncatedTailHandled) {
     }
 
     MatchingEngine engine;
+    SETUP_RISK(engine);
     Recovery recovery(file_path_);
     EXPECT_TRUE(recovery.replay(engine));
     EXPECT_TRUE(recovery.hadTruncatedTail())
@@ -263,6 +275,7 @@ TEST_F(JournalTest, TruncatedTailHandled) {
 
 TEST_F(JournalTest, DuplicateOrderIdRejected) {
     MatchingEngine engine;
+    SETUP_RISK(engine);
 
     Order order1(100, 500, OrderSide::BUY, OrderType::LIMIT, 100.0, 10, 1);
     EXPECT_TRUE(engine.restoreOrder(order1, 10));
@@ -281,6 +294,7 @@ TEST_F(JournalTest, QueueOverflowSetsUnhealthy) {
     pub.subscribe(&journal);
 
     MatchingEngine engine;
+    SETUP_RISK(engine);
     engine.setMarketDataPublisher(&pub);
     std::atomic<uint64_t> seq{0};
     engine.setSequenceCounter(&seq);
@@ -302,6 +316,7 @@ TEST_F(JournalTest, AggressorPartiallyFillsAndRests) {
         pub.subscribe(&journal);
 
         MatchingEngine engine;
+        SETUP_RISK(engine);
         engine.setMarketDataPublisher(&pub);
         std::atomic<uint64_t> seq{0};
         engine.setSequenceCounter(&seq);
@@ -316,6 +331,7 @@ TEST_F(JournalTest, AggressorPartiallyFillsAndRests) {
     }
 
     MatchingEngine recovered;
+    SETUP_RISK(recovered);
     Recovery recovery(file_path_);
     ASSERT_TRUE(recovery.replay(recovered));
 
@@ -340,6 +356,7 @@ TEST_F(JournalTest, SyncPolicyConfigurable) {
     journal.setSyncPolicy(Journal::SyncPolicy::MANUAL);
 
     MatchingEngine engine;
+    SETUP_RISK(engine);
     engine.setMarketDataPublisher(&pub);
     std::atomic<uint64_t> seq{0};
     engine.setSequenceCounter(&seq);
@@ -354,6 +371,7 @@ TEST_F(JournalTest, SyncPolicyConfigurable) {
     EXPECT_TRUE(journal.isHealthy());
 
     MatchingEngine recovered;
+    SETUP_RISK(recovered);
     Recovery recovery(file_path_);
     EXPECT_TRUE(recovery.replay(recovered));
     EXPECT_EQ(recovered.getOrderCount(), 5u);
@@ -365,6 +383,7 @@ TEST_F(JournalTest, EngineHaltsWhenJournalUnhealthy) {
     pub.subscribe(&journal);
 
     MatchingEngine engine;
+    SETUP_RISK(engine);
     engine.setMarketDataPublisher(&pub);
     engine.setJournal(&journal);
     std::atomic<uint64_t> seq{0};
@@ -393,12 +412,9 @@ TEST_F(JournalTest, EngineHaltsWhenJournalUnhealthy) {
         << "Unhealthy engine should reject cancels";
 }
 
-// =============================================================================
-// Feature E: Monotonic Priority Sequence Tests
-// =============================================================================
-
 TEST_F(JournalTest, PrioritySequenceAssignedSequentially) {
     MatchingEngine engine;
+    SETUP_RISK(engine);
 
     Order a(1, 100, OrderSide::BUY, OrderType::LIMIT, 100.0, 10, 1);
     Order b(2, 100, OrderSide::BUY, OrderType::LIMIT, 100.0, 10, 1);
@@ -415,6 +431,7 @@ TEST_F(JournalTest, PrioritySequenceAssignedSequentially) {
 
 TEST_F(JournalTest, PrioritySequenceSeeded) {
     MatchingEngine engine;
+    SETUP_RISK(engine);
     engine.seedPrioritySequence(1000);
 
     Order a(1, 100, OrderSide::BUY, OrderType::LIMIT, 100.0, 10, 1);
@@ -425,13 +442,13 @@ TEST_F(JournalTest, PrioritySequenceSeeded) {
 }
 
 TEST_F(JournalTest, PrioritySequencePreservedAcrossRecovery) {
-    // Phase 1: journal 3 orders with priorities 0, 1, 2
     {
         MarketDataPublisher pub;
         Journal journal(file_path_, 1024);
         pub.subscribe(&journal);
 
         MatchingEngine engine;
+        SETUP_RISK(engine);
         engine.setMarketDataPublisher(&pub);
         std::atomic<uint64_t> seq{0};
         engine.setSequenceCounter(&seq);
@@ -446,15 +463,14 @@ TEST_F(JournalTest, PrioritySequencePreservedAcrossRecovery) {
         journal.flush();
     }
 
-    // Phase 2: recover, check next priority is 3
     MatchingEngine recovered;
+    SETUP_RISK(recovered);
     Recovery recovery(file_path_);
     ASSERT_TRUE(recovery.replay(recovered));
 
     EXPECT_EQ(recovery.lastPrioritySeqSeen(), 2u);
     EXPECT_EQ(recovery.nextPrioritySequence(), 3u);
 
-    // Seed and verify
     recovered.seedPrioritySequence(recovery.nextPrioritySequence());
 
     Order d(4, 400, OrderSide::BUY, OrderType::LIMIT, 97.0, 10, 1);
@@ -462,12 +478,9 @@ TEST_F(JournalTest, PrioritySequencePreservedAcrossRecovery) {
     EXPECT_EQ(d.priority_seq, 3u);
 }
 
-// =============================================================================
-// Feature E: Priority / Replace / Overflow Tests
-// =============================================================================
-
 TEST_F(JournalTest, ReplacePriceChangeGetsNewPriority) {
     MatchingEngine engine;
+    SETUP_RISK(engine);
 
     Order first(1, 100, OrderSide::BUY, OrderType::LIMIT, 100.0, 10, 1);
     engine.processOrder(first);
@@ -485,6 +498,7 @@ TEST_F(JournalTest, ReplacePriceChangeGetsNewPriority) {
 
 TEST_F(JournalTest, ReplaceQuantityIncreaseGetsNewPriority) {
     MatchingEngine engine;
+    SETUP_RISK(engine);
 
     Order first(1, 100, OrderSide::BUY, OrderType::LIMIT, 100.0, 10, 1);
     engine.processOrder(first);
@@ -502,6 +516,7 @@ TEST_F(JournalTest, ReplaceQuantityIncreaseGetsNewPriority) {
 
 TEST_F(JournalTest, ReplaceQuantityDecreasePreservesPriority) {
     MatchingEngine engine;
+    SETUP_RISK(engine);
 
     Order first(1, 100, OrderSide::BUY, OrderType::LIMIT, 100.0, 20, 1);
     engine.processOrder(first);
@@ -520,12 +535,14 @@ TEST_F(JournalTest, ReplaceQuantityDecreasePreservesPriority) {
 
 TEST_F(JournalTest, MissingCancelDoesNotSucceed) {
     MatchingEngine engine;
+    SETUP_RISK(engine);
     EXPECT_FALSE(engine.cancelOrder(999999));
     EXPECT_EQ(engine.getOrderCount(), 0u);
 }
 
 TEST_F(JournalTest, MissingReplaceDoesNotConsumePriority) {
     MatchingEngine engine;
+    SETUP_RISK(engine);
 
     const auto before = engine.peekNextPriority();
     auto result = engine.replaceOrder(999999, 100.0, 10);
@@ -535,6 +552,7 @@ TEST_F(JournalTest, MissingReplaceDoesNotConsumePriority) {
 
 TEST_F(JournalTest, PriorityOverflowHaltsEngine) {
     MatchingEngine engine;
+    SETUP_RISK(engine);
 
     ASSERT_TRUE(engine.seedPrioritySequence(UINT64_MAX));
 
@@ -548,6 +566,7 @@ TEST_F(JournalTest, PriorityOverflowHaltsEngine) {
 
 TEST_F(JournalTest, BackwardPrioritySeedRejected) {
     MatchingEngine engine;
+    SETUP_RISK(engine);
 
     ASSERT_TRUE(engine.seedPrioritySequence(10));
     EXPECT_FALSE(engine.seedPrioritySequence(9));
@@ -561,6 +580,7 @@ TEST_F(JournalTest, RecoverySeedsNextPriorityAutomatically) {
         pub.subscribe(&journal);
 
         MatchingEngine engine;
+        SETUP_RISK(engine);
         engine.setMarketDataPublisher(&pub);
         std::atomic<uint64_t> seq{0};
         engine.setSequenceCounter(&seq);
@@ -576,10 +596,10 @@ TEST_F(JournalTest, RecoverySeedsNextPriorityAutomatically) {
     }
 
     MatchingEngine recovered;
+    SETUP_RISK(recovered);
     Recovery recovery(file_path_);
     ASSERT_TRUE(recovery.replay(recovered));
 
-    // Auto-seed happened during replay; next priority should be 3
     EXPECT_EQ(recovered.peekNextPriority(), 3u);
     EXPECT_TRUE(recovered.isReady());
 }

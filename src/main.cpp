@@ -6,6 +6,12 @@
 int main() {
     MatchingEngine engine;
 
+    // ---- RISKENGINE CONFIGURATION (NEW) ----
+    engine.riskEngine().setMaxPosition(1000000);
+    engine.riskEngine().setMaxOrderSize(1000000);
+    engine.riskEngine().setReferencePrice(0, 100.50); // Symbol 0 reference price
+    // ----------------------------------------
+
     std::cout << "=== Low Latency Trading Engine - Basic Test ===\n\n";
 
     // 1. Add a buy order (LIMIT) 100 shares @ 100.50

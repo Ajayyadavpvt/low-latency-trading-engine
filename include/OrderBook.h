@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstddef>
+#include <utility>
 #include "Order.h"
 #include "Trade.h"
 #include "OrderQueue.h"
@@ -17,10 +18,30 @@ enum class STPPolicy {
     CANCEL_BOTH
 };
 
+struct MatchResult {
+    std::vector<Trade> trades;
+    std::vector<Order> stp_cancelled;
+    bool incoming_stp_cancelled = false;
+};
+
 struct ReplaceResult {
     bool success = false;
     std::vector<Trade> trades;
     std::uint32_t final_remaining_quantity = 0;
+    std::vector<Order> stp_cancelled;
+    bool incoming_stp_cancelled = false;
+
+    ReplaceResult() = default;
+    ReplaceResult(bool ok,
+                  std::vector<Trade> t,
+                  std::uint32_t remaining,
+                  std::vector<Order> stp = {},
+                  bool incoming_stp = false)
+        : success(ok),
+          trades(std::move(t)),
+          final_remaining_quantity(remaining),
+          stp_cancelled(std::move(stp)),
+          incoming_stp_cancelled(incoming_stp) {}
 };
 
 class OrderBook {
@@ -38,6 +59,8 @@ public:
         double new_price,
         uint32_t new_qty,
         uint64_t new_priority_seq);
+
+    MatchResult matchOrderDetailed(Order& incoming);
 
     std::vector<Trade> matchOrder(Order& incoming);
 

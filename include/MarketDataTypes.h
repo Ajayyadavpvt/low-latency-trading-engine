@@ -3,6 +3,8 @@
 #include <variant>
 #include "Order.h"
 
+enum class RiskRejectReason : std::uint8_t;
+
 enum class EventType : uint8_t {
     OrderAccepted,
     OrderRejected,
@@ -23,14 +25,14 @@ struct OrderAcceptedEvent {
     std::uint32_t quantity;
     std::uint32_t remainingQuantity;
     OrderType orderType;
-    std::uint64_t prioritySeq;   // <-- NEW: Feature E
+    std::uint64_t prioritySeq;
 
     OrderAcceptedEvent(
         std::uint64_t ts, std::uint64_t seq, std::uint64_t oid,
         std::uint32_t sid, std::uint32_t tid,
         bool buy, std::int64_t px, std::uint32_t qty,
         std::uint32_t remQty, OrderType type,
-        std::uint64_t priority)   // <-- NEW parameter
+        std::uint64_t priority)
         : timestamp(ts), sequence(seq), orderId(oid),
           symbolId(sid), traderId(tid),
           isBuy(buy), priceTicks(px), quantity(qty),
@@ -79,12 +81,14 @@ struct OrderRejectedEvent {
     std::uint64_t orderId;
     std::uint32_t symbolId;
     std::uint32_t traderId;
+    RiskRejectReason reason;
 
     OrderRejectedEvent(
         std::uint64_t ts, std::uint64_t seq, std::uint64_t oid,
-        std::uint32_t sid, std::uint32_t tid)
+        std::uint32_t sid, std::uint32_t tid,
+        RiskRejectReason why = static_cast<RiskRejectReason>(0))
         : timestamp(ts), sequence(seq), orderId(oid),
-          symbolId(sid), traderId(tid) {}
+          symbolId(sid), traderId(tid), reason(why) {}
 };
 
 using MarketEvent = std::variant<OrderAcceptedEvent,

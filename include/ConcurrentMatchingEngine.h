@@ -43,6 +43,11 @@ public:
     size_t getProcessedCount() const;
     size_t getDroppedCount() const { return dropped_count_.load(std::memory_order_relaxed); }
 
+    // ---- R2 FIX: Setup-only access for configuring RiskEngine ----
+    // Call this BEFORE start() to set limits, reference prices, etc.
+    MatchingEngine& getEngineForSetup() noexcept { return engine_; }
+    // -------------------------------------------------------------
+
     const MatchingEngine& getEngine() const { return engine_; }
 
 private:

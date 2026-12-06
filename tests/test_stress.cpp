@@ -13,6 +13,30 @@
 #include <string>
 #include <array>
 
+#define SETUP_RISK(engine) \
+    (engine).riskEngine().setMaxPosition(1000000000); \
+    (engine).riskEngine().setMaxOrderSize(1000000); \
+    for (uint32_t s = 0; s < 10; ++s) { \
+        (engine).riskEngine().setReferencePrice(s, 100.00); \
+    }
+
+#define SETUP_SHARDED_RISK(engine) \
+    for (size_t i = 0; i < (engine).numShards(); ++i) { \
+        auto& shard = const_cast<ConcurrentMatchingEngine&>((engine).getShard(i)); \
+        shard.getEngineForSetup().riskEngine().setMaxPosition(1000000000); \
+        shard.getEngineForSetup().riskEngine().setMaxOrderSize(1000000); \
+        for (uint32_t s = 0; s < 10; ++s) { \
+            shard.getEngineForSetup().riskEngine().setReferencePrice(s, 100.00); \
+        } \
+    }
+
+#define SETUP_CONCURRENT_RISK(engine) \
+    (engine).getEngineForSetup().riskEngine().setMaxPosition(1000000000); \
+    (engine).getEngineForSetup().riskEngine().setMaxOrderSize(1000000); \
+    for (uint32_t s = 0; s < 10; ++s) { \
+        (engine).getEngineForSetup().riskEngine().setReferencePrice(s, 100.00); \
+    }
+
 static double elapsedMs(const std::chrono::steady_clock::time_point& start,
                         const std::chrono::steady_clock::time_point& end) {
     return std::chrono::duration<double, std::milli>(end - start).count();
@@ -21,6 +45,8 @@ static double elapsedMs(const std::chrono::steady_clock::time_point& start,
 // Stress Test 1: High volume - 1M orders through single-threaded engine
 TEST(StressTest, HighVolumeSingleThread) {
     MatchingEngine engine;
+    SETUP_RISK(engine);
+
     const int NUM_ORDERS = 1000000;
     std::mt19937 rng(42);
     std::uniform_int_distribution<int> side_dist(0, 1);
@@ -57,12 +83,14 @@ TEST(StressTest, MultiProducerSharded) {
     ShardedMatchingEngine engine(NUM_SHARDS, 1024);
     auto& table = engine.getSymbolTable();
 
-    // Use std::array tied to NUM_SHARDS — no hardcoded 4
     std::array<SymbolId, NUM_SHARDS> symbols{};
     for (size_t i = 0; i < NUM_SHARDS; ++i) {
         symbols[i] = table.registerSymbol("SYM" + std::to_string(i));
     }
     table.freeze();
+    
+    SETUP_SHARDED_RISK(engine);
+    
     engine.startAll();
 
     std::vector<std::thread> producers;
@@ -75,7 +103,8 @@ TEST(StressTest, MultiProducerSharded) {
                 Order order(p * ORDERS_PER_PRODUCER + i + 1,
                             p + 1, side, OrderType::LIMIT, price, qty,
                             symbols[p]);
-                while (!engine.submitOrder(order)) {
+                // YAHAN THE FIX KYA HAI:
+                while (engine.submitOrder(order) != SubmitResult::ACCEPTED) {
                     std::this_thread::sleep_for(std::chrono::microseconds(10));
                 }
             }
@@ -102,6 +131,7 @@ TEST(StressTest, MultiProducerSharded) {
 // Stress Test 3: Backpressure - full buffer returns false, never silent drop
 TEST(StressTest, BackpressureReturnsFalseWhenFull) {
     ConcurrentMatchingEngine engine(4);
+    SETUP_CONCURRENT_RISK(engine);
 
     std::vector<Order> orders;
     orders.reserve(1000);

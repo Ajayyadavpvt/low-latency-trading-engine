@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <utility>
 
 OrderBook::OrderBook(size_t pool_capacity)
     : next_trade_id_(1)
@@ -152,7 +153,7 @@ ReplaceResult OrderBook::replaceOrder(
         const uint32_t old_quantity = old.quantity;
         const uint64_t old_priority = old.priority_seq;
 
-        if (new_qty == 0) {
+        if (new_qty == 0 || new_qty == already_filled) {
             level.orders.erase_at(order_index);
 
             if (level.orders.empty()) {
@@ -214,12 +215,17 @@ ReplaceResult OrderBook::replaceOrder(
             return ReplaceResult{true, {}, 0};
         }
 
-        std::vector<Trade> trades = matchOrder(new_order);
+        MatchResult match = matchOrderDetailed(new_order);
+
+        const std::uint32_t final_remaining =
+            match.incoming_stp_cancelled ? 0u : new_order.remaining_quantity;
 
         return ReplaceResult{
             true,
-            std::move(trades),
-            new_order.remaining_quantity
+            std::move(match.trades),
+            final_remaining,
+            std::move(match.stp_cancelled),
+            match.incoming_stp_cancelled
         };
     };
 
@@ -350,12 +356,13 @@ bool OrderBook::wouldSelfTrade(const Order& incoming) const {
     return false;
 }
 
-std::vector<Trade> OrderBook::matchOrder(Order& incoming) {
-    std::vector<Trade> trades;
+MatchResult OrderBook::matchOrderDetailed(Order& incoming) {
+    MatchResult result;
+    std::vector<Trade>& trades = result.trades;
 
     if (incoming.type == OrderType::FOK) {
         if (!canFullyFill(incoming)) {
-            return trades;
+            return result;
         }
     }
 
@@ -364,7 +371,8 @@ std::vector<Trade> OrderBook::matchOrder(Order& incoming) {
 
         switch (stp_policy_) {
             case STPPolicy::CANCEL_NEWEST:
-                return trades;
+                result.incoming_stp_cancelled = true;
+                return result;
 
             case STPPolicy::CANCEL_OLDEST:
             case STPPolicy::CANCEL_BOTH: {
@@ -384,6 +392,8 @@ std::vector<Trade> OrderBook::matchOrder(Order& incoming) {
                                     incoming.trader_id &&
                                 level.orders.at(j).remaining_quantity > 0) {
 
+                                result.stp_cancelled.push_back(
+                                    level.orders.at(j));
                                 level.orders.erase_at(j);
                                 removed = true;
 
@@ -424,6 +434,8 @@ std::vector<Trade> OrderBook::matchOrder(Order& incoming) {
                                     incoming.trader_id &&
                                 level.orders.at(j).remaining_quantity > 0) {
 
+                                result.stp_cancelled.push_back(
+                                    level.orders.at(j));
                                 level.orders.erase_at(j);
                                 removed = true;
 
@@ -453,7 +465,8 @@ std::vector<Trade> OrderBook::matchOrder(Order& incoming) {
                 }
 
                 if (stp_policy_ == STPPolicy::CANCEL_BOTH) {
-                    return trades;
+                    result.incoming_stp_cancelled = true;
+                    return result;
                 }
 
                 break;
@@ -570,7 +583,12 @@ std::vector<Trade> OrderBook::matchOrder(Order& incoming) {
         addOrder(incoming);
     }
 
-    return trades;
+    return result;
+}
+
+std::vector<Trade> OrderBook::matchOrder(Order& incoming) {
+    MatchResult result = matchOrderDetailed(incoming);
+    return std::move(result.trades);
 }
 
 double OrderBook::getBestBid() const {

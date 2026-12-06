@@ -11,6 +11,7 @@ include_directories(${CMAKE_SOURCE_DIR}/include)
 # Main executable
 add_executable(trading_engine
     src/OrderBook.cpp
+    src/RiskEngine.cpp
     src/MatchingEngine.cpp
     src/MarketDataPublisher.cpp
     src/main.cpp
@@ -20,7 +21,7 @@ target_link_libraries(trading_engine PRIVATE Threads::Threads)
 # Enable testing
 enable_testing()
 
-# Google Test - fetch from GitHub
+# Google Test
 include(FetchContent)
 FetchContent_Declare(
     googletest
@@ -33,6 +34,7 @@ FetchContent_MakeAvailable(googletest)
 add_executable(run_tests
     tests/test_matching.cpp
     src/OrderBook.cpp
+    src/RiskEngine.cpp
     src/MatchingEngine.cpp
     src/MarketDataPublisher.cpp
 )
@@ -43,6 +45,7 @@ add_test(NAME matching_tests COMMAND run_tests)
 add_executable(benchmark
     benchmarks/benchmark.cpp
     src/OrderBook.cpp
+    src/RiskEngine.cpp
     src/MatchingEngine.cpp
     src/MarketDataPublisher.cpp
 )
@@ -62,6 +65,7 @@ add_executable(run_concurrent_tests
     src/ConcurrentMatchingEngine.cpp
     src/RingBuffer.cpp
     src/OrderBook.cpp
+    src/RiskEngine.cpp
     src/MatchingEngine.cpp
     src/MarketDataPublisher.cpp
 )
@@ -86,6 +90,7 @@ add_executable(run_concurrent_determinism_tests
     src/ConcurrentMatchingEngine.cpp
     src/RingBuffer.cpp
     src/OrderBook.cpp
+    src/RiskEngine.cpp
     src/MatchingEngine.cpp
     src/MarketDataPublisher.cpp
 )
@@ -110,6 +115,7 @@ add_executable(run_sharded_tests
     src/ConcurrentMatchingEngine.cpp
     src/RingBuffer.cpp
     src/OrderBook.cpp
+    src/RiskEngine.cpp
     src/MatchingEngine.cpp
     src/MarketDataPublisher.cpp
 )
@@ -124,6 +130,7 @@ add_executable(run_stress_tests
     src/ConcurrentMatchingEngine.cpp
     src/RingBuffer.cpp
     src/OrderBook.cpp
+    src/RiskEngine.cpp
     src/MatchingEngine.cpp
     src/MarketDataPublisher.cpp
 )
@@ -132,13 +139,7 @@ target_include_directories(run_stress_tests PRIVATE ${CMAKE_SOURCE_DIR}/include)
 add_test(NAME stress_tests COMMAND run_stress_tests)
 set_tests_properties(stress_tests PROPERTIES TIMEOUT 900)
 
-# ------------------------------------------------------------
 # RiskEngine tests
-# ------------------------------------------------------------
-# NOTE: src/OrderBook.cpp added because checkInvariant() tests
-#       construct an OrderBook and call addOrder/cancelOrder/
-#       getOrderCount/getOrderById — the linker needs these symbols.
-# ------------------------------------------------------------
 add_executable(run_riskengine_tests
     tests/test_riskengine.cpp
     src/RiskEngine.cpp
@@ -164,6 +165,7 @@ add_executable(run_journal_tests
     src/Journal.cpp
     src/JournalRingBuffer.cpp
     src/Recovery.cpp
+    src/RiskEngine.cpp
     src/MatchingEngine.cpp
     src/OrderBook.cpp
     src/MarketDataPublisher.cpp
@@ -180,6 +182,7 @@ add_executable(run_sharded_journal_tests
     src/Journal.cpp
     src/JournalRingBuffer.cpp
     src/Recovery.cpp
+    src/RiskEngine.cpp
     src/MatchingEngine.cpp
     src/OrderBook.cpp
     src/MarketDataPublisher.cpp
@@ -189,28 +192,21 @@ target_include_directories(run_sharded_journal_tests PRIVATE ${CMAKE_SOURCE_DIR}
 target_compile_features(run_sharded_journal_tests PRIVATE cxx_std_17)
 add_test(NAME sharded_journal_tests COMMAND run_sharded_journal_tests)
 
-# ------------------------------------------------------------
 # Feature F: Inline-slot Journal Ring Buffer tests
-# ------------------------------------------------------------
-
 add_executable(run_journal_ring_tests
     tests/test_journal_ring.cpp
     src/JournalRingBuffer.cpp
 )
-
 target_link_libraries(run_journal_ring_tests PRIVATE
     gtest_main
     Threads::Threads
 )
-
 target_include_directories(run_journal_ring_tests PRIVATE
     ${CMAKE_SOURCE_DIR}/include
 )
-
 target_compile_features(run_journal_ring_tests PRIVATE
     cxx_std_17
 )
-
 add_test(
     NAME journal_ring_tests
     COMMAND run_journal_ring_tests

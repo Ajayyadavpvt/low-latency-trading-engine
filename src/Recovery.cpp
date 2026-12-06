@@ -349,8 +349,19 @@ bool Recovery::processRecord(
         const auto* p = record.payload.data();
         const std::uint64_t resting_id = readU64BE(p + 8);
         const std::uint32_t fill_qty = readU32BE(p + 32);
+        
+        // Read aggressor info from journal payload
+        const std::uint32_t aggressor_trader = readU32BE(p + 24);
+        const std::uint32_t symbol_id = readU32BE(p + 28);
+        const std::uint8_t is_buy = p[44];
 
         if (!engine.applyFill(resting_id, fill_qty)) {
+            return false;
+        }
+
+        // Restore aggressor's position
+        OrderSide aggr_side = (is_buy == 1) ? OrderSide::BUY : OrderSide::SELL;
+        if (!engine.applyImmediateFill(aggressor_trader, symbol_id, aggr_side, fill_qty)) {
             return false;
         }
 

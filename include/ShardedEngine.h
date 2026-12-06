@@ -1,30 +1,37 @@
-// include/ShardedEngine.h
 #ifndef SHARDEDENGINE_H
 #define SHARDEDENGINE_H
 
 #include <vector>
 #include <memory>
 #include <cstddef>
+#include <cstdint>
 #include "ConcurrentMatchingEngine.h"
 #include "SymbolId.h"
 #include "Order.h"
+
+enum class SubmitResult : std::uint8_t {
+    ACCEPTED = 0,
+    INVALID_ORDER,
+    INVALID_SYMBOL,
+    SHARD_NOT_READY,
+    QUEUE_REJECTED
+};
+
+inline constexpr bool isAccepted(SubmitResult r) noexcept {
+    return r == SubmitResult::ACCEPTED;
+}
 
 class ShardedMatchingEngine {
 public:
     ShardedMatchingEngine(size_t num_shards, size_t buffer_size = 256);
 
-    // No copies — contains threads and unique_ptrs
     ShardedMatchingEngine(const ShardedMatchingEngine&) = delete;
     ShardedMatchingEngine& operator=(const ShardedMatchingEngine&) = delete;
 
-    // Starts all shards and freezes symbol table (no new symbols after start)
     void startAll();
-
-    // Stops all shards (drains pending orders)
     void stopAll();
 
-    // Submit order to shard for its symbol
-    bool submitOrder(const Order& order);
+    SubmitResult submitOrder(const Order& order);
 
     const ConcurrentMatchingEngine& getShard(size_t idx) const;
 

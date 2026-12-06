@@ -4,6 +4,7 @@
 #include "Order.h"
 #include "Trade.h"
 #include "MarketDataPublisher.h"
+#include "RiskEngine.h"
 
 #include <atomic>
 #include <cstdint>
@@ -11,6 +12,9 @@
 
 class Journal;
 
+// ---------------------------------------------------------------------------
+// MatchingEngine — single-writer matching + per-shard risk.
+// ---------------------------------------------------------------------------
 class MatchingEngine {
 public:
     enum class EngineState : std::uint8_t {
@@ -39,6 +43,14 @@ public:
     bool applyFill(
         uint64_t order_id,
         uint32_t fill_qty);
+
+    // ---- NEW: Recovery counterpart for aggressor-side fills ----
+    bool applyImmediateFill(
+        uint64_t trader_id,
+        SymbolId symbol,
+        OrderSide side,
+        uint32_t fill_qty);
+    // -----------------------------------------------------------
 
     bool getOrderById(
         uint64_t order_id,
@@ -77,6 +89,15 @@ public:
     void setJournal(Journal* journal)
     {
         journal_ = journal;
+    }
+
+    // ---- Risk -------------------------------------------------------------
+    RiskEngine& riskEngine() noexcept { return risk_; }
+    const RiskEngine& riskEngine() const noexcept { return risk_; }
+
+    bool checkRiskInvariant() const noexcept
+    {
+        return risk_.checkInvariant(book_);
     }
 
     bool isHealthy() const;
@@ -184,7 +205,28 @@ public:
 private:
     std::uint64_t nextSequence();
 
+    // ---- market-data helpers (no-ops when no publisher is attached) -------
+    void publishRejected(const Order& order, RiskRejectReason reason);
+    void publishCancelled(const Order& order,
+                          std::uint32_t cancelled_qty,
+                          std::uint64_t ts);
+    void publishAccepted(const Order& resting, std::uint64_t ts);
+    void publishTrades(const std::vector<Trade>& trades,
+                       OrderSide aggressor_side,
+                       SymbolId symbol,
+                       std::uint64_t ts);
+
+    // ---- risk helpers -----------------------------------------------------
+    bool applyMatchToRisk(const Order& aggressor,
+                          const std::vector<Order>& stp_cancelled,
+                          const std::vector<Trade>& trades);
+
+    bool cancelRestingOrder(const Order& resting);
+
     OrderBook book_;
+
+    // Owned per shard. Mutated only by the thread that owns this engine.
+    RiskEngine risk_;
 
     MarketDataPublisher* publisher_ = nullptr;
 

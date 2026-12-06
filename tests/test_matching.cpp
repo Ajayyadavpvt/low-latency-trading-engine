@@ -10,6 +10,10 @@
 // Test 1: Simple match
 TEST(OrderBookTest, SimpleMatch) {
     MatchingEngine engine;
+    engine.riskEngine().setMaxPosition(10000000);
+    engine.riskEngine().setMaxOrderSize(1000000);
+    engine.riskEngine().setReferencePrice(0, 100.00);
+
     Order buy(1, 100, OrderSide::BUY, OrderType::LIMIT, 100.0, 10);
     engine.processOrder(buy);
 
@@ -27,6 +31,10 @@ TEST(OrderBookTest, SimpleMatch) {
 // Test 2: Partial fill
 TEST(OrderBookTest, PartialFill) {
     MatchingEngine engine;
+    engine.riskEngine().setMaxPosition(10000000);
+    engine.riskEngine().setMaxOrderSize(1000000);
+    engine.riskEngine().setReferencePrice(0, 100.00);
+
     Order buy(1, 100, OrderSide::BUY, OrderType::LIMIT, 100.0, 100);
     engine.processOrder(buy);
 
@@ -42,6 +50,10 @@ TEST(OrderBookTest, PartialFill) {
 // Test 3: Price priority
 TEST(OrderBookTest, PricePriority) {
     MatchingEngine engine;
+    engine.riskEngine().setMaxPosition(10000000);
+    engine.riskEngine().setMaxOrderSize(1000000);
+    engine.riskEngine().setReferencePrice(0, 100.00);
+
     Order sell1(1, 100, OrderSide::SELL, OrderType::LIMIT, 101.0, 10);
     engine.processOrder(sell1);
 
@@ -59,6 +71,10 @@ TEST(OrderBookTest, PricePriority) {
 // Test 4: Cancel order
 TEST(OrderBookTest, CancelOrder) {
     MatchingEngine engine;
+    engine.riskEngine().setMaxPosition(10000000);
+    engine.riskEngine().setMaxOrderSize(1000000);
+    engine.riskEngine().setReferencePrice(0, 100.00);
+
     Order buy(1, 100, OrderSide::BUY, OrderType::LIMIT, 100.0, 10);
     engine.processOrder(buy);
     EXPECT_EQ(engine.getOrderCount(), 1);
@@ -71,6 +87,10 @@ TEST(OrderBookTest, CancelOrder) {
 // Test 5: Market order fills multiple levels
 TEST(OrderBookTest, MarketOrderMultipleLevels) {
     MatchingEngine engine;
+    engine.riskEngine().setMaxPosition(10000000);
+    engine.riskEngine().setMaxOrderSize(1000000);
+    engine.riskEngine().setReferencePrice(0, 100.00);
+
     Order sell1(1, 100, OrderSide::SELL, OrderType::LIMIT, 100.0, 5);
     engine.processOrder(sell1);
 
@@ -92,6 +112,10 @@ TEST(OrderBookTest, MarketOrderMultipleLevels) {
 // Test 6: Empty book no match
 TEST(OrderBookTest, EmptyBookNoMatch) {
     MatchingEngine engine;
+    engine.riskEngine().setMaxPosition(10000000);
+    engine.riskEngine().setMaxOrderSize(1000000);
+    engine.riskEngine().setReferencePrice(0, 100.00);
+
     Order buy(1, 100, OrderSide::BUY, OrderType::MARKET, 0, 10);
     auto trades = engine.processOrder(buy);
     EXPECT_EQ(trades.size(), 0);
@@ -107,12 +131,20 @@ TEST(OrderBookTest, ZeroQuantityRejected) {
 // Test 8: Cancel non-existent
 TEST(OrderBookTest, CancelNonExistent) {
     MatchingEngine engine;
+    engine.riskEngine().setMaxPosition(10000000);
+    engine.riskEngine().setMaxOrderSize(1000000);
+    engine.riskEngine().setReferencePrice(0, 100.00);
+
     EXPECT_FALSE(engine.cancelOrder(999));
 }
 
 // Test 9: IOC not added when no match
 TEST(OrderBookTest, IOCNotAddedToBook) {
     MatchingEngine engine;
+    engine.riskEngine().setMaxPosition(10000000);
+    engine.riskEngine().setMaxOrderSize(1000000);
+    engine.riskEngine().setReferencePrice(0, 100.00);
+
     Order sell(1, 100, OrderSide::SELL, OrderType::LIMIT, 100.0, 10);
     engine.processOrder(sell);
 
@@ -126,6 +158,10 @@ TEST(OrderBookTest, IOCNotAddedToBook) {
 // Test 10: FOK partial fill cancelled
 TEST(OrderBookTest, FOKPartialFillCancelled) {
     MatchingEngine engine;
+    engine.riskEngine().setMaxPosition(10000000);
+    engine.riskEngine().setMaxOrderSize(1000000);
+    engine.riskEngine().setReferencePrice(0, 100.00);
+
     Order sell(1, 100, OrderSide::SELL, OrderType::LIMIT, 100.0, 5);
     engine.processOrder(sell);
 
@@ -161,10 +197,18 @@ TEST(OrderBookTest, DeterministicMatching) {
     };
 
     MatchingEngine engine1;
+    engine1.riskEngine().setMaxPosition(10000000);
+    engine1.riskEngine().setMaxOrderSize(1000000);
+    engine1.riskEngine().setReferencePrice(0, 100.00);
+
     std::vector<Trade> trades1;
     runSequence(trades1, engine1);
 
     MatchingEngine engine2;
+    engine2.riskEngine().setMaxPosition(10000000);
+    engine2.riskEngine().setMaxOrderSize(1000000);
+    engine2.riskEngine().setReferencePrice(0, 100.00);
+
     std::vector<Trade> trades2;
     runSequence(trades2, engine2);
 
@@ -184,6 +228,10 @@ TEST(OrderBookTest, DeterministicMatching) {
 // Test 12: IOC partial fill discards remainder
 TEST(OrderBookTest, IOCPartialFillDiscardsRemainder) {
     MatchingEngine engine;
+    engine.riskEngine().setMaxPosition(10000000);
+    engine.riskEngine().setMaxOrderSize(1000000);
+    engine.riskEngine().setReferencePrice(0, 100.00);
+
     Order sell(1, 100, OrderSide::SELL, OrderType::LIMIT, 100.0, 5);
     engine.processOrder(sell);
 
@@ -198,6 +246,10 @@ TEST(OrderBookTest, IOCPartialFillDiscardsRemainder) {
 // Test 13: FOK fills across multiple levels
 TEST(OrderBookTest, FOKFillsAcrossLevels) {
     MatchingEngine engine;
+    engine.riskEngine().setMaxPosition(10000000);
+    engine.riskEngine().setMaxOrderSize(1000000);
+    engine.riskEngine().setReferencePrice(0, 100.00);
+
     Order sell1(1, 100, OrderSide::SELL, OrderType::LIMIT, 100.0, 5);
     engine.processOrder(sell1);
 
@@ -214,6 +266,10 @@ TEST(OrderBookTest, FOKFillsAcrossLevels) {
 // Test 14: Time priority at equal price
 TEST(OrderBookTest, TimePriorityFIFO) {
     MatchingEngine engine;
+    engine.riskEngine().setMaxPosition(10000000);
+    engine.riskEngine().setMaxOrderSize(1000000);
+    engine.riskEngine().setReferencePrice(0, 100.00);
+
     Order sell1(1, 100, OrderSide::SELL, OrderType::LIMIT, 100.0, 10);
     engine.processOrder(sell1);
 
@@ -230,6 +286,10 @@ TEST(OrderBookTest, TimePriorityFIFO) {
 // Test 15: No false self-trade when incoming fills before reaching own order
 TEST(OrderBookTest, NoSelfTradeFalsePositive) {
     MatchingEngine engine;
+    engine.riskEngine().setMaxPosition(10000000);
+    engine.riskEngine().setMaxOrderSize(1000000);
+    engine.riskEngine().setReferencePrice(0, 100.00);
+    
     engine.setSTPPolicy(STPPolicy::CANCEL_NEWEST);
 
     Order sell1(1, 100, OrderSide::SELL, OrderType::LIMIT, 100.0, 50);
@@ -250,6 +310,10 @@ TEST(OrderBookTest, NoSelfTradeFalsePositive) {
 // Test 16: Replace order with invalid price rejected
 TEST(OrderBookTest, ReplaceInvalidPriceRejected) {
     MatchingEngine engine;
+    engine.riskEngine().setMaxPosition(10000000);
+    engine.riskEngine().setMaxOrderSize(1000000);
+    engine.riskEngine().setReferencePrice(0, 100.00);
+
     Order buy(1, 100, OrderSide::BUY, OrderType::LIMIT, 99.0, 10);
     engine.processOrder(buy);
 
@@ -261,6 +325,10 @@ TEST(OrderBookTest, ReplaceInvalidPriceRejected) {
 // Test 17: Replace with zero quantity cancels
 TEST(OrderBookTest, ReplaceZeroQuantityCancels) {
     MatchingEngine engine;
+    engine.riskEngine().setMaxPosition(10000000);
+    engine.riskEngine().setMaxOrderSize(1000000);
+    engine.riskEngine().setReferencePrice(0, 100.00);
+
     Order buy(1, 100, OrderSide::BUY, OrderType::LIMIT, 99.0, 10);
     engine.processOrder(buy);
 
@@ -273,6 +341,10 @@ TEST(OrderBookTest, ReplaceZeroQuantityCancels) {
 // Test 18: Replace crosses market and generates trade
 TEST(OrderBookTest, ReplacePriceChangeGeneratesTrade) {
     MatchingEngine engine;
+    engine.riskEngine().setMaxPosition(10000000);
+    engine.riskEngine().setMaxOrderSize(1000000);
+    engine.riskEngine().setReferencePrice(0, 100.00);
+
     Order sell(1, 200, OrderSide::SELL, OrderType::LIMIT, 100.0, 10);
     engine.processOrder(sell);
 
@@ -293,6 +365,10 @@ TEST(OrderBookTest, ReplacePriceChangeGeneratesTrade) {
 // Test 19: Replace with non-existent order returns false
 TEST(OrderBookTest, ReplaceNonExistentOrder) {
     MatchingEngine engine;
+    engine.riskEngine().setMaxPosition(10000000);
+    engine.riskEngine().setMaxOrderSize(1000000);
+    engine.riskEngine().setReferencePrice(0, 100.00);
+
     auto result = engine.replaceOrder(999, 100.0, 10);
     EXPECT_FALSE(result.success);
     EXPECT_TRUE(result.trades.empty());
